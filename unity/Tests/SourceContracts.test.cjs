@@ -94,13 +94,18 @@ assert.match(mobileTemplate,/matchWebGLToCanvasSize:true/,'Unity render target f
 assert.match(mobileTemplate,/createUnityInstance\(canvas,config/,'boots the actual Unity player');
 assert.match(mobileHook,/IPreprocessBuildWithReport/,'works with Unity Cloud Build Automation');
 assert.match(mobileHook,/PROJECT:MemeopolyMobile/,'Unity Cloud selects our mobile HTML template');
-assert.match(game,/Screen\.width > Screen\.height \? 1f : 0f/,
-  'landscape embedded players use height-based UI scale');
+assert.match(game,/CanvasScaler.ScreenMatchMode.Expand/,'canvas uses the smaller display ratio to keep HUD within short embeds');
+assert.match(game,/scale=Mathf.Min\(width\/HudReferenceWidth,height\/HudReferenceHeight\)/,
+  'camera calculates HUD space with the same scale as the canvas');
+assert.match(game,/boardCamera.aspect=\(right-left\)\/\(top-bottom\)/,
+  'projection uses the actual safe viewport aspect without imposing a minimum');
+assert.match(game,/Screen.safeArea!=previousSafeArea/,'camera refits when safe insets change');
 assert.match(game,/boardCamera\.orthographicSize\s*=/,
   'camera fits projected board bounds');
 assert.match(game,/private void FitWholeBoard\(\)/);
 assert.match(game,/new Vector2\(0,-92\)/,'compact top HUD');
-assert.match(game,/new Vector2\(0,162\)/,'compact bottom dock');
+assert.match(game,/BottomHud=162f/,'compact bottom dock');
+assert.match(game,/new Vector2\(0,BottomHud\)/,'the bottom HUD uses the measured dock height');
 assert.doesNotMatch(game,/new Vector2\(0,202\)/,'old oversized dock removed');
 assert.match(city,/CENTRAL VIRAL PLAZA/,'empty boards still have a central feature');
 assert.match(city,/void HighlightSelection\(int chosen\)/,'selected buildable plot highlighted');
