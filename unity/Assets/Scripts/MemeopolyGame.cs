@@ -31,6 +31,9 @@ namespace Memeopoly
         private Button rollButton, buildButton, nextButton, multiplierButton;
         private float lastRegenCheck;
         private int previousScreenWidth, previousScreenHeight;
+        private Rect previousSafeArea;
+        private const float HudReferenceWidth=430f, HudReferenceHeight=900f;
+        private const float TopHud=129f, BottomHud=162f, HudGap=8f;
         private RectTransform safeRegion;
         private RectTransform popup;
         private Text popupTitle, popupDescription;
@@ -131,21 +134,19 @@ namespace Memeopoly
         {
             if (boardCamera == null) return;
 
-            // HUD is separate from the board camera. No game geometry may be
-            // hidden beneath the top status strip or the bottom roll/build dock.
-            const float bottom = .202f;
-            const float top = .840f;
-            boardCamera.rect = new Rect(0, bottom, 1, top - bottom);
-
-            // On an embedded landscape web player, scaling UI by screen WIDTH
-            // produced enormous clipped buttons. Scale by HEIGHT instead.
-            if (hudScaler != null)
-                hudScaler.matchWidthOrHeight =
-                    Screen.width > Screen.height ? 1f : 0f;
-
-            float aspect = (float)Math.Max(1,Screen.width) /
-                (Math.Max(1,Screen.height)*(top-bottom));
-            boardCamera.aspect = Mathf.Max(.45f,aspect);
+            // Use the *same* scale and pixel margins as the actual HUD. Fixed
+            // screen percentages let the dock obscure the board in short embeds.
+            int width=Math.Max(1,Screen.width), height=Math.Max(1,Screen.height);
+            Rect rawSafe=Screen.safeArea;
+            Rect safe=rawSafe.width>0f && rawSafe.height>0f ?
+                rawSafe : new Rect(0,0,width,height);
+            float scale=Mathf.Min(width/HudReferenceWidth,height/HudReferenceHeight);
+            float left=Mathf.Clamp(safe.xMin,0,width-1);
+            float right=Mathf.Clamp(safe.xMax,left+1,width);
+            float bottom=Mathf.Clamp(safe.yMin+(BottomHud+HudGap)*scale,0,height-1);
+            float top=Mathf.Clamp(safe.yMax-(TopHud+HudGap)*scale,bottom+1,height);
+            boardCamera.rect=new Rect(left/width,bottom/height,(right-left)/width,(top-bottom)/height);
+            boardCamera.aspect=(right-left)/(top-bottom);
 
             // Reset the camera before calculating its bounds; this is called
             // again when Safari rotates/resizes. It must not drift every time.
@@ -160,7 +161,7 @@ namespace Memeopoly
                 for (int z=-1; z<=1; z+=2)
                     for (int y=0; y<=1; y++)
                     {
-                        Vector3 point=new Vector3(x*8.65f,y*6.3f,z*8.65f);
+                        Vector3 point=new Vector3(x*9f,y==0 ? -.98f : 6.3f,z*9f);
                         Vector3 projected=boardCamera.transform.InverseTransformPoint(point);
                         min=Vector2.Min(min,new Vector2(projected.x,projected.y));
                         max=Vector2.Max(max,new Vector2(projected.x,projected.y));
@@ -177,12 +178,14 @@ namespace Memeopoly
 
             previousScreenWidth=Screen.width;
             previousScreenHeight=Screen.height;
+            previousSafeArea=rawSafe;
             UpdateSafeArea();
         }
 
         private void Update()
         {
-            if (Screen.width!=previousScreenWidth || Screen.height!=previousScreenHeight)
+            if (Screen.width!=previousScreenWidth || Screen.height!=previousScreenHeight ||
+                Screen.safeArea!=previousSafeArea)
                 FitWholeBoard();
             if (Time.unscaledTime-lastRegenCheck>3)
             {
@@ -207,6 +210,7 @@ namespace Memeopoly
 
         private void TouchWorld(Vector2 screenPosition)
         {
+            if (!boardCamera.pixelRect.Contains(screenPosition)) return;
             RaycastHit hit;
             if(!Physics.Raycast(boardCamera.ScreenPointToRay(screenPosition),out hit,100f))return;
             LandmarkHit marker=hit.collider.GetComponent<LandmarkHit>();
@@ -247,9 +251,8 @@ namespace Memeopoly
             canvas.sortingOrder=50;
             hudScaler=ui.AddComponent<CanvasScaler>();
             hudScaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            hudScaler.referenceResolution=new Vector2(430,900);
-            hudScaler.screenMatchMode=CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            hudScaler.matchWidthOrHeight=Screen.width>Screen.height?1f:0f;
+            hudScaler.referenceResolution=new Vector2(HudReferenceWidth,HudReferenceHeight);
+            hudScaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
             ui.AddComponent<GraphicRaycaster>();
             safeRegion=Rect("SAFE AREA",ui.transform,
                 Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
@@ -271,7 +274,7 @@ namespace Memeopoly
 
             RectTransform info=Panel("TOAST • below top bar",safeRegion,
                 new Vector2(0,1),new Vector2(1,1),
-                new Vector2(10,-129),new Vector2(-10,-96),Navy);
+                new Vector2(10,-TopHud),new Vector2(-10,-96),Navy);
             status=Label("",info,new Vector2(.03f,.04f),
                 new Vector2(.97f,.96f),12,Pale,TextAnchor.MiddleCenter,true);
 
@@ -280,7 +283,7 @@ namespace Memeopoly
             // that visibly covered the city on small iPhone previews.
             RectTransform dock=Panel("BOTTOM • game controls",safeRegion,
                 new Vector2(0,0),new Vector2(1,0),
-                Vector2.zero,new Vector2(0,162),Deep);
+                Vector2.zero,new Vector2(0,BottomHud),Deep);
             diceInfo=Label("",dock,new Vector2(.03f,.79f),
                 new Vector2(.97f,.99f),16,Gold,TextAnchor.MiddleCenter,true);
 
@@ -327,6 +330,7 @@ namespace Memeopoly
         {
             if(safeRegion==null||Screen.width==0||Screen.height==0)return;
             Rect s=Screen.safeArea;
+            if(s.width<=0 || s.height<=0) s=new Rect(0,0,Screen.width,Screen.height);
             safeRegion.anchorMin=new Vector2(s.xMin/Screen.width,s.yMin/Screen.height);
             safeRegion.anchorMax=new Vector2(s.xMax/Screen.width,s.yMax/Screen.height);
             safeRegion.offsetMin=Vector2.zero;
